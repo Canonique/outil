@@ -38,9 +38,11 @@ cargo run -p outil -- --list
 
 ## Installing
 
-Releases are published on `storage.progmasoft.com/outil/<version>/`: archives for macOS (Apple silicon and Intel) and
-Windows (x64 and ARM64), each beside its SHA-256 and BLAKE3 sums and its CycloneDX SBOM, and install scripts
-(`install.zsh`, `Install-Outil.ps1`, `install.cmd`). On Linux, Outil installs from Progmasoft's package repositories.
+Releases are published on Canonique Storage at `storage.canoniqueapis.com/outil/<version>/`: `.tar.xz` archives for
+Linux, macOS and FreeBSD and `.zip` archives for Windows, each beside its SHA-256 sums (`.sha256sums`) and its
+CycloneDX SBOM (`.cdx.json`). The install scripts are on `sh.canonique.co`: `/posix/outil/install.sh`,
+`/powershell/outil/Install-Outil.ps1` and `/cmd/outil/install.cmd`. On Linux, Outil installs from the Canonique Linux
+Repositories on `canoniqueapis.com` (`apt.`, `dnf.`, `zypper.`, `pacman.`, `apklinux.` and `nix.`).
 
 ## License
 
