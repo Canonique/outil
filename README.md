@@ -34,7 +34,7 @@ expand a value again and again, and a key written twice is refused with both of 
 the rights of the user, so run `outil` only in projects you trust.
 
 fyamloxide and rUmka come from Canonique's Cargo registry, `sparse+https://rustregistry.canonique.co/index/`, and
-build their C libraries from source, so building Outil needs CMake and a C compiler.
+build their C libraries from source, so building Outil needs Rust 1.88 or later, CMake and a C compiler.
 
 ```sh
 cargo test --workspace
