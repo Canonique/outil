@@ -269,3 +269,41 @@ fn a_program_beside_another_file_is_refused() {
             .contains("holds Outil.json5 and Outil.um; a directory holds one Outil file")
     );
 }
+
+#[test]
+fn an_error_of_a_module_keeps_its_own_column() {
+    let project = um("import \"more.um\"\nfn main() { more::add() }\n");
+    std::fs::write(project.path("more.um"), "fn add*() { wrong() }\n").unwrap();
+    let error = stderr(&project.run(&["a"]));
+    assert!(
+        error.contains("more.um:1:13: Unknown identifier wrong"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_program_may_import_the_module_under_another_name() {
+    let project = um("import o = \"outil.um\"\nfn main() { o::task(\"a\").cmd(\"echo ran\") }\n");
+    assert_eq!(output_of(&project, &["a", "-s"]), "ran\n");
+}
+
+#[test]
+fn a_file_that_is_no_native_module_stops_nothing() {
+    let project = um("import \"more.um\"\nfn main() { more::add() }\n");
+    std::fs::write(
+        project.path("more.um"),
+        "import \"outil.um\"\nfn add*() { outil::task(\"a\").cmd(\"echo ran\") }\n",
+    )
+    .unwrap();
+    std::fs::write(project.path("more.umi"), "not a library").unwrap();
+    assert_eq!(output_of(&project, &["a", "-s"]), "ran\n");
+    // A function that no library has is an error of the program.
+    std::fs::write(
+        project.path("more.um"),
+        "fn missing(): int\nfn add*() { missing() }\n",
+    )
+    .unwrap();
+    let output = project.run(&["a"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("missing"), "{}", stderr(&output));
+}

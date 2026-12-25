@@ -11,7 +11,6 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Mutex, PoisonError};
 
 use rumka::{Builder, Context, Error, ErrorKind, Frame, Interpreter, Location};
 
@@ -197,6 +196,7 @@ impl Description {
         })
     }
 
+    /// A function whose arguments are strings.
     fn text(
         &mut self,
         what: &str,
@@ -213,10 +213,17 @@ impl Description {
                 let [name, target] = exactly(args)?;
                 set_variable(self.variables(what, id)?, name, Variable::Reference(target))?;
             }
-            "desc" => self.task(id)?.desc = Some(exactly::<1>(args)?.concat()),
-            "summary" => self.task(id)?.summary = Some(exactly::<1>(args)?.concat()),
-            "label" => self.task(id)?.label = Some(exactly::<1>(args)?.concat()),
-            "dir" => self.task(id)?.dir = Some(exactly::<1>(args)?.concat()),
+            "desc" | "summary" | "label" | "dir" => {
+                let [text] = exactly(args)?;
+                let task = self.task(id)?;
+                let field = match what {
+                    "desc" => &mut task.desc,
+                    "summary" => &mut task.summary,
+                    "label" => &mut task.label,
+                    _ => &mut task.dir,
+                };
+                *field = Some(text);
+            }
             "aliases" => {
                 for alias in args {
                     self.check_free(&alias)?;
@@ -232,6 +239,14 @@ impl Description {
                     });
                 }
             }
+            _ => self.check(what, id, args)?,
+        }
+        Ok(())
+    }
+
+    /// What must hold before a task runs.
+    fn check(&mut self, what: &str, id: i64, args: Vec<String>) -> Checked<()> {
+        match what {
             "precondition" => {
                 let [sh, message] = exactly(args)?;
                 self.task(id)?.preconditions.push(Precondition {
@@ -426,8 +441,9 @@ fn string_end(text: &str, start: usize) -> Option<usize> {
 /// Adds the import of the module `outil` to a program, without moving a line.
 ///
 /// Umka takes one `import` clause in a file, at its start, so the module joins
-/// the clause the file has. A program that imports it itself, and one whose
-/// clause is malformed, stay as they are; Umka reports the latter.
+/// the clause the file has. A program that imports it itself, under a name of
+/// its choice, stays as it is, since Umka imports a module once; so does one
+/// whose clause is malformed, which Umka reports.
 fn inject(text: &str) -> Injected {
     let start = skip_blank(text, 0);
     let is_import = text[start..].strip_prefix("import").is_some_and(|rest| {
@@ -496,7 +512,6 @@ fn join_clause(text: &str, items: usize) -> Option<(usize, String, Option<usize>
 }
 
 /// The folder of the process while a program is read, put back when dropped.
-/// It belongs to the whole process, so one program is read at a time.
 struct Folder {
     previous: PathBuf,
 }
@@ -534,7 +549,7 @@ fn describe(name: &str, program: &Injected) -> Result<(File, Vec<String>), Failu
         .file_system(true)
         .module(MODULE_NAME, MODULE);
     let builder = register(with_native_modules(builder), &model);
-    let failure = |error: &Error| failure(error, program);
+    let failure = |error: &Error| failure(name, error, program);
     let interpreter = builder
         .compile(name, &program.source)
         .map_err(|error| failure(&error))?;
@@ -554,15 +569,11 @@ fn describe(name: &str, program: &Injected) -> Result<(File, Vec<String>), Failu
 }
 
 /// The error of a program, at the line of the project's own code.
-fn failure(error: &Error, program: &Injected) -> Failure {
+fn failure(name: &str, error: &Error, program: &Injected) -> Failure {
     let mut at = own_line(error.call_stack()).or_else(|| error.location().cloned());
-    if let Some(Location {
-        line,
-        column: Some(column),
-        ..
-    }) = &mut at
-    {
-        *column = program.column(*line, *column);
+    // Only the main program was changed, not the modules it imports.
+    if let Some(at) = at.as_mut().filter(|at| at.file == name) {
+        at.column = at.column.map(|column| program.column(at.line, column));
     }
     let message = match (error.kind(), error.exit_code()) {
         (ErrorKind::Exit, Some(code)) if error.message().is_empty() => {
@@ -576,16 +587,16 @@ fn failure(error: &Error, program: &Injected) -> Failure {
 /// Runs an `Outil.um` and gives the model it describes, with the warnings of
 /// Umka's compiler.
 ///
-/// The program runs in the folder of its file, which is the folder of the
-/// whole process meanwhile.
+/// The program runs in the folder of its file, and **that is the folder of the
+/// whole process meanwhile**: no other thread may use a relative path until
+/// this returns. The `outil` command reads its file before it starts a thread;
+/// [`load`](crate::load) reads one file at a time.
 ///
 /// # Errors
 ///
 /// The program does not compile or fails, or what it describes is not valid;
 /// the message names the file and the line.
 pub fn read_program(path: &Path, text: &str) -> Result<(File, Vec<String>), String> {
-    static READING: Mutex<()> = Mutex::new(());
-    let _reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
     let folder = path
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty())

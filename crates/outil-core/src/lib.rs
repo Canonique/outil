@@ -18,6 +18,7 @@ pub mod yaml;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use model::File;
 use options::Options;
@@ -79,6 +80,9 @@ pub struct Loaded {
 /// The file cannot be read, is not JSON5, YAML or a program that runs, or is
 /// not a valid Outil file.
 pub fn load(path: &Path) -> Result<Loaded, String> {
+    // An Outil.um changes the folder of the process while it is read.
+    static READING: Mutex<()> = Mutex::new(());
+    let _reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
     let named = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
     let text = std::fs::read_to_string(path).map_err(|error| named(&error))?;
     let is = |name: &str| path.file_name().is_some_and(|file| file == name);
