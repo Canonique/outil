@@ -1,146 +1,111 @@
 // SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
 // SPDX-License-Identifier: EPL-2.0
 
-//! `Outil.yml`: its YAML, read by libfyaml through outil-fyaml-rs, turned
-//! into the values of an Outil file.
+//! `Outil.yml`: its YAML, read by fyamloxide and turned into the values of an
+//! Outil file.
 //!
 //! Scalars are typed by the core schema of YAML 1.2: a plain scalar may be
 //! null, a bool or a number, and a quoted or block scalar is a string. Aliases
 //! are refused, so that no file can make Outil expand a value again and
 //! again; a key written twice is refused with both of its lines.
 
-use outil_fyaml_rs::{Mark, Node, ScalarStyle};
+use fyamloxide::{Content, Node, ParseOptions, Scalar, Schema, Style};
 
 use crate::value::Value;
 
-fn at(mark: Mark, message: impl std::fmt::Display) -> String {
-    format!("line {} column {}: {message}", mark.line, mark.column)
+/// The tag of a string, the only one an Outil file may have.
+const STRING_TAG: &str = "tag:yaml.org,2002:str";
+
+/// A message with the place of a node.
+fn at(node: &Node, message: impl std::fmt::Display) -> String {
+    match node.position() {
+        Some(position) => format!("{position}: {message}"),
+        None => message.to_string(),
+    }
 }
 
-/// The value of a plain scalar by the core schema of YAML 1.2.
-fn plain(text: &str, mark: Mark) -> Result<Value, String> {
-    match text {
-        "" | "~" | "null" | "Null" | "NULL" => return Ok(Value::Null),
-        "true" | "True" | "TRUE" => return Ok(Value::Bool(true)),
-        "false" | "False" | "FALSE" => return Ok(Value::Bool(false)),
-        ".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF" | "-.inf" | "-.Inf" | "-.INF"
-        | ".nan" | ".NaN" | ".NAN" => {
-            return Err(at(
-                mark,
-                "infinities and NaN are not values of an Outil file",
-            ));
-        }
-        _ => {}
-    }
-    match integer(text) {
-        Integer::Fits(value) => return Ok(Value::Integer(value)),
-        Integer::TooLarge => return Err(at(mark, format!("{text} is too large"))),
-        Integer::NotOne => {}
-    }
-    if is_float(text) {
-        if let Ok(value) = text.parse::<f64>() {
-            if value.is_finite() {
-                return Ok(Value::Float(value));
-            }
-        }
-        return Err(at(mark, format!("{text} is too large")));
-    }
-    Ok(Value::String(text.to_owned()))
+/// The line of a node.
+fn line(node: &Node) -> usize {
+    node.position().map_or(0, |position| position.line)
 }
 
-/// What a text is as an integer of the core schema.
-enum Integer {
-    /// It is not written as an integer.
-    NotOne,
-    /// It is one, and fits.
-    Fits(i64),
-    /// It is one, and does not fit 64 bits.
-    TooLarge,
-}
-
-/// The integer a text is: `[-+]?[0-9]+`, `0o[0-7]+` or `0x[0-9a-fA-F]+`.
-fn integer(text: &str) -> Integer {
-    let digits = |body: &str, valid: fn(char) -> bool| !body.is_empty() && body.chars().all(valid);
-    let (body, radix, valid): (&str, u32, fn(char) -> bool) =
-        if let Some(body) = text.strip_prefix("0o") {
-            (body, 8, |c| ('0'..='7').contains(&c))
-        } else if let Some(body) = text.strip_prefix("0x") {
-            (body, 16, |c| c.is_ascii_hexdigit())
-        } else {
-            (text, 10, |c| c.is_ascii_digit())
-        };
-    let unsigned = if radix == 10 {
-        body.strip_prefix(['-', '+']).unwrap_or(body)
+/// Whether a text is written as an integer of the core schema:
+/// `[-+]?[0-9]+`, `0o[0-7]+` or `0x[0-9a-fA-F]+`.
+fn is_integer(text: &str) -> bool {
+    let all = |body: &str, valid: fn(char) -> bool| !body.is_empty() && body.chars().all(valid);
+    if let Some(body) = text.strip_prefix("0o") {
+        all(body, |c| ('0'..='7').contains(&c))
+    } else if let Some(body) = text.strip_prefix("0x") {
+        all(body, |c| c.is_ascii_hexdigit())
     } else {
-        body
-    };
-    if !digits(unsigned, valid) {
-        return Integer::NotOne;
-    }
-    match i64::from_str_radix(body, radix) {
-        Ok(value) => Integer::Fits(value),
-        Err(_) => Integer::TooLarge,
+        all(text.strip_prefix(['-', '+']).unwrap_or(text), |c| {
+            c.is_ascii_digit()
+        })
     }
 }
 
-/// Whether a text is a float of the core schema:
-/// `[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?`.
-fn is_float(text: &str) -> bool {
-    let body = text.strip_prefix(['-', '+']).unwrap_or(text);
-    let (mantissa, exponent) = match body.find(['e', 'E']) {
-        Some(index) => (&body[..index], Some(&body[index + 1..])),
-        None => (body, None),
-    };
-    let all_digits = |part: &str| part.chars().all(|c| c.is_ascii_digit());
-    let mantissa_ok = match mantissa.split_once('.') {
-        Some((whole, fraction)) => {
-            all_digits(whole) && all_digits(fraction) && !(whole.is_empty() && fraction.is_empty())
-        }
-        None => !mantissa.is_empty() && all_digits(mantissa),
-    };
-    let exponent_ok = exponent.is_none_or(|part| {
-        let digits = part.strip_prefix(['-', '+']).unwrap_or(part);
-        !digits.is_empty() && all_digits(digits)
-    });
-    mantissa_ok && exponent_ok
+/// Whether a scalar is written without quotes and not as a block, so that the
+/// schema types it.
+fn is_plain(node: &Node) -> bool {
+    !matches!(
+        node.style(),
+        Style::SingleQuoted | Style::DoubleQuoted | Style::Literal | Style::Folded
+    )
 }
 
-fn scalar(text: &str, style: ScalarStyle, tag: Option<&str>, mark: Mark) -> Result<Value, String> {
-    match tag {
-        None => {}
-        Some(tag) if tag == "!!str" || tag == "tag:yaml.org,2002:str" => {
-            return Ok(Value::String(text.to_owned()));
-        }
-        Some(tag) => {
-            return Err(at(
-                mark,
-                format!("the tag {tag} is not part of an Outil file"),
-            ));
-        }
+fn scalar(node: &Node) -> Result<Value, String> {
+    if let Some(tag) = node.tag().filter(|tag| *tag != STRING_TAG) {
+        return Err(at(
+            node,
+            format!("the tag {tag} is not part of an Outil file"),
+        ));
     }
-    if style == ScalarStyle::Plain {
-        plain(text, mark)
-    } else {
-        Ok(Value::String(text.to_owned()))
+    let text = node.text().unwrap_or_default();
+    let too_large = || Err(at(node, format!("{text} is too large")));
+    match node
+        .resolve(Schema::Core)
+        .map_err(|error| error.to_string())?
+    {
+        Scalar::Null => Ok(Value::Null),
+        Scalar::Bool(value) => Ok(Value::Bool(value)),
+        Scalar::Int(value) => {
+            i64::try_from(value).map_or_else(|_| too_large(), |value| Ok(Value::Integer(value)))
+        }
+        Scalar::Float(value) if value.is_finite() => Ok(Value::Float(value)),
+        // `1e999` is written as a number, `.inf` is not.
+        Scalar::Float(_) if text.contains(|c: char| c.is_ascii_digit()) => too_large(),
+        Scalar::Float(_) => Err(at(
+            node,
+            "infinities and NaN are not values of an Outil file",
+        )),
+        // fyamloxide gives an integer that fits no type as its text.
+        Scalar::Str(value) if is_plain(node) && node.tag().is_none() && is_integer(value) => {
+            too_large()
+        }
+        Scalar::Str(value) => Ok(Value::String(value.to_owned())),
     }
 }
 
 fn key_of(node: &Node) -> Result<String, String> {
-    match node {
-        Node::Scalar {
-            text,
-            style,
-            tag,
-            mark,
-        } => match scalar(text, *style, tag.as_deref(), *mark)? {
-            Value::Null => Err(at(*mark, "a key is empty")),
+    match node.content() {
+        Content::Scalar(_) => match scalar(node)? {
+            Value::Null => Err(at(node, "a key is empty")),
             value => Ok(value.to_text()),
         },
-        other => Err(at(other.mark(), "a key is a scalar, not a list or a map")),
+        Content::Alias(name) => Err(alias(node, name)),
+        _ => Err(at(node, "a key is a scalar, not a list or a map")),
     }
 }
 
-fn mapping(pairs: &[(Node, Node)], depth: usize) -> Result<Value, String> {
+fn alias(node: &Node, name: &str) -> String {
+    at(
+        node,
+        format!("the alias *{name} is not part of an Outil file; write the value out"),
+    )
+}
+
+fn mapping(pairs: &[(Node, Node)]) -> Result<Value, String> {
     let mut entries: Vec<(String, Value)> = Vec::new();
     let mut lines: Vec<(String, usize)> = Vec::new();
     for (key, value) in pairs {
@@ -148,11 +113,11 @@ fn mapping(pairs: &[(Node, Node)], depth: usize) -> Result<Value, String> {
         if let Some((_, first)) = lines.iter().find(|(known, _)| *known == name) {
             return Err(format!(
                 "the key `{name}` is written twice in one map, on lines {first} and {}",
-                key.mark().line
+                line(key)
             ));
         }
-        lines.push((name.clone(), key.mark().line));
-        let value = convert(value, depth + 1)?;
+        lines.push((name.clone(), line(key)));
+        let value = convert(value)?;
         // null stands for a key that is left out.
         if value != Value::Null {
             entries.push((name, value));
@@ -161,42 +126,42 @@ fn mapping(pairs: &[(Node, Node)], depth: usize) -> Result<Value, String> {
     Ok(Value::Object(entries))
 }
 
-fn convert(node: &Node, depth: usize) -> Result<Value, String> {
-    match node {
-        Node::Scalar {
-            text,
-            style,
-            tag,
-            mark,
-        } => scalar(text, *style, tag.as_deref(), *mark),
-        Node::Sequence { items, .. } => items
+/// The value of a node. fyamloxide bounds the depth of a document, and so of
+/// this recursion.
+fn convert(node: &Node) -> Result<Value, String> {
+    match node.content() {
+        Content::Scalar(_) => scalar(node),
+        Content::Sequence(items) => items
             .iter()
-            .map(|item| match convert(item, depth + 1)? {
-                Value::Null => Err(at(item.mark(), "a null item of a list is an error")),
+            .map(|item| match convert(item)? {
+                Value::Null => Err(at(item, "a null item of a list is an error")),
                 value => Ok(value),
             })
             .collect::<Result<_, _>>()
             .map(Value::Array),
-        Node::Mapping { pairs, .. } => mapping(pairs, depth),
-        Node::Alias { name, mark } => Err(at(
-            *mark,
-            format!("the alias *{name} is not part of an Outil file; write the value out"),
-        )),
+        Content::Mapping(pairs) => mapping(pairs),
+        Content::Alias(name) => Err(alias(node, name)),
     }
 }
 
-/// Reads the text of an `Outil.yml`.
+/// Reads the text of an `Outil.yml`. An empty file is an empty map.
 ///
 /// # Errors
 ///
 /// The YAML is malformed, or has an alias, a tag, a key written twice, a key
 /// that is not a scalar, or a value no Outil file has.
 pub fn parse_yaml(text: &str) -> Result<Value, String> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    match outil_fyaml_rs::parse(text).map_err(|error| error.to_string())? {
-        Some(root) => convert(&root, 0),
-        None => Ok(Value::Object(Vec::new())),
+    // Aliases and repeated keys are refused here, with messages of Outil's.
+    let document = ParseOptions::new()
+        .duplicate_keys(true)
+        .comments(false)
+        .parse(text)
+        .map_err(|error| error.to_string())?;
+    let root = document.root();
+    if root.text() == Some("") && is_plain(root) && root.tag().is_none() {
+        return Ok(Value::Object(Vec::new()));
     }
+    convert(root)
 }
 
 #[cfg(test)]
@@ -266,9 +231,52 @@ mod tests {
 
     #[test]
     fn an_empty_file_is_an_empty_map() {
-        assert_eq!(
-            parse_yaml("# nothing\n").unwrap(),
-            Value::Object(Vec::new())
-        );
+        for text in ["", "\u{feff}", "# nothing\n", "---\n"] {
+            assert_eq!(parse_yaml(text), Ok(Value::Object(Vec::new())), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn skips_a_byte_order_mark() {
+        let value = parse_yaml("\u{feff}a: 1\n").unwrap();
+        assert_eq!(value.get("a"), Some(&Value::Integer(1)));
+    }
+
+    #[test]
+    fn names_the_place_of_what_it_refuses() {
+        let cases = [
+            ("a: 1\nb: *x\n", "line 2 column 4: the alias *x"),
+            ("a: 1\n*x : 2\n", "line 2 column 1: the alias *x"),
+            ("a:\n  - 1e999\n", "line 2 column 5: 1e999 is too large"),
+            ("a: -9223372036854775809\n", "line 1 column 4: -9"),
+            // More digits than any integer type has.
+            (
+                "a: 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\n",
+                "too large",
+            ),
+            ("a: -.INF\n", "line 1 column 4: infinities"),
+            ("a: !!int 5\n", "the tag"),
+            ("? ~\n: 1\n", "a key is empty"),
+            ("a: 1\n---\nb: 2\n", "line 2"),
+        ];
+        for (text, expected) in cases {
+            let error = parse_yaml(text).unwrap_err();
+            assert!(error.contains(expected), "{text:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_quoted_or_block_scalar_is_never_a_number() {
+        let digits = "9".repeat(50);
+        let text =
+            format!("a: '{digits}'\nb: \"{digits}\"\nc: |-\n  {digits}\nd: >-\n  {digits}\n");
+        let value = parse_yaml(&text).unwrap();
+        for key in ["a", "b", "c", "d"] {
+            assert_eq!(
+                value.get(key),
+                Some(&Value::String(digits.clone())),
+                "{key}"
+            );
+        }
     }
 }

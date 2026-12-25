@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+# SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
 # SPDX-License-Identifier: EPL-2.0
 
 [package]
@@ -12,8 +13,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+fyamloxide.workspace = true
 json5.workspace = true
-outil-fyaml-rs.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
