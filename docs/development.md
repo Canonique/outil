@@ -4,7 +4,7 @@
 
 # Development
 
-Outil needs Rust (`rust-toolchain.toml` names the version), and CMake and a C compiler for libfyaml, which fyamloxide builds.
+Outil needs Rust (`rust-toolchain.toml` names the version), and CMake and a C compiler for libfyaml and Umka.
 
 ```sh
 cargo test --workspace

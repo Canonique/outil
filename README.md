@@ -4,13 +4,15 @@
 
 # Outil
 
-Outil is a tool for build automation. A project describes its tasks in one file, `Outil.json5` or `Outil.yml`, in the
-directory it belongs to; Outil reads that file and runs the tasks. A task names its inputs (`srcs`) and its outputs
-(`gens`), and the values of the file can use templates written `${{ VARIABLE }}`. The two files describe the same model,
-with the same keys and values; a directory holds one of them, never both.
+Outil is a tool for build automation. A project describes its tasks in one file, `Outil.json5`, `Outil.yml` or
+`Outil.um`, in the directory it belongs to; Outil reads that file and runs the tasks. A task names its inputs (`srcs`)
+and its outputs (`gens`), and the values of the file can use templates written `${{ VARIABLE }}`. `Outil.json5` and
+`Outil.yml` describe the same model with the same keys and values, and `Outil.um` is a program that describes it; a
+directory holds one of them.
 
-Outil is written in Rust, edition 2024. It reads `Outil.json5` through json5 and `Outil.yml` through
-[fyamloxide](https://github.com/Canonique/fyamloxide).
+Outil is written in Rust, edition 2024. It reads `Outil.json5` through json5, `Outil.yml` through
+[fyamloxide](https://github.com/Canonique/fyamloxide) and runs `Outil.um` through
+[rUmka](https://github.com/Canonique/rumka).
 
 The repository is a Cargo workspace of two crates:
 
@@ -19,15 +21,20 @@ The repository is a Cargo workspace of two crates:
 | `outil` | the `outil` command: its command line, read by hand |
 | `outil-core` | the Outil file, its model and templates, and running its tasks |
 
-Outil reads `Outil.json5` or `Outil.yml` and runs its tasks: their dependencies at the same time, then their commands
-in order through the shell, `cmd.exe` on Windows and `sh` elsewhere, with `vars`, `env`, `requires`, `preconditions`,
-task calls, aliases, internal tasks and `${{ }}` templates. A key of the format that this version does not carry out
-yet, such as `srcs` or `includes`, is refused by name, so that nothing is skipped without a word.
+Outil reads the file and runs its tasks: their dependencies at the same time, then their commands in order through the
+shell, `cmd.exe` on Windows and `sh` elsewhere, with `vars`, `env`, `requires`, `preconditions`, task calls, aliases,
+internal tasks and `${{ }}` templates. A key of the format that this version does not carry out yet, such as `srcs` or
+`includes`, is refused by name, so that nothing is skipped without a word.
 
 The scalars of `Outil.yml` are typed by the core schema of YAML 1.2; aliases are refused, so no file can make Outil
-expand a value again and again, and a key written twice is refused with both of its lines. fyamloxide comes from
-Canonique's Cargo registry, `sparse+https://rustregistry.canonique.co/index/`, and builds libfyaml from source, so
-building Outil needs CMake and a C compiler.
+expand a value again and again, and a key written twice is refused with both of its lines.
+
+`Outil.um` is written in [Umka](https://github.com/vtereshkov/umka-lang), for tasks that need a loop or a condition;
+[its page](docs/outil-um.md) lists what it can call. **Outil runs the program to read it**, even for `--list`, with
+the rights of the user, so run `outil` only in projects you trust.
+
+fyamloxide and rUmka come from Canonique's Cargo registry, `sparse+https://rustregistry.canonique.co/index/`, and
+build their C libraries from source, so building Outil needs CMake and a C compiler.
 
 ```sh
 cargo test --workspace

@@ -3,7 +3,7 @@
 
 [package]
 name = "outil"
-description = "The outil command: runs the tasks a project describes in Outil.json5 or Outil.yml"
+description = "The outil command: runs the tasks a project describes in Outil.json5, Outil.yml or Outil.um"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

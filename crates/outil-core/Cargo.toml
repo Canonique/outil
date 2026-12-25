@@ -15,6 +15,7 @@ publish.workspace = true
 [dependencies]
 fyamloxide.workspace = true
 json5.workspace = true
+rumka.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
