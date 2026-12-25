@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
 // SPDX-License-Identifier: EPL-2.0
 
 //! Running tasks: their dependencies at the same time, then their commands
@@ -179,7 +180,8 @@ fn path_value(path: &Path) -> Value {
     Value::String(path.display().to_string())
 }
 
-/// Runs a task called by name, with the variables of its calls.
+/// Runs a task called by name, with the variables of its calls. A `silent` call
+/// does not print the commands of the task, but those of the tasks it calls.
 ///
 /// # Errors
 ///
@@ -191,6 +193,7 @@ pub fn run_task(
     name: &str,
     calls: &[&[(String, Variable)]],
     stack: &[String],
+    silent: bool,
 ) -> Result<(), RunError> {
     let (name, task) = context
         .file
@@ -205,6 +208,7 @@ pub fn run_task(
         label: &prepared.label,
         dir: &prepared.dir,
         env: &prepared.env,
+        silent: silent || task.silent,
     };
     run_commands(context, task, &scope, &place, calls, &stack)
 }
@@ -270,7 +274,7 @@ fn run_commands(
                 scope,
                 place,
                 cmd,
-                *silent || task.silent,
+                *silent || place.silent,
                 *ignore_error,
             )?,
             Command::Call(call) => run_call(context, call, scope, calls, stack)?,
@@ -285,6 +289,8 @@ struct Place<'a> {
     label: &'a str,
     dir: &'a Path,
     env: &'a [(String, String)],
+    /// Whether its commands are not printed, by the task or by its call.
+    silent: bool,
 }
 
 /// Runs one command of a task, and stops the task when it fails.
@@ -406,7 +412,7 @@ fn run_call(
         .map_err(RunError::Invalid)?;
     let mut chain = calls.to_vec();
     chain.push(&vars);
-    run_task(context, &called, &chain, stack)
+    run_task(context, &called, &chain, stack, call.silent)
 }
 
 fn check_requires(name: &str, task: &Task, scope: &TaskScope<'_>) -> Result<(), RunError> {

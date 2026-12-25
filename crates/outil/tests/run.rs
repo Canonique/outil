@@ -242,3 +242,22 @@ fn reports_yaml_errors_with_their_lines() {
         stderr(&output)
     );
 }
+
+#[test]
+fn a_silent_call_does_not_print_the_commands_of_its_task() {
+    let project = Project::new(
+        r#"{ tasks: {
+            all: { deps: [{ task: "dep", silent: true }], cmds: [{ task: "called", silent: true }, { task: "called" }] },
+            dep: "echo dep",
+            called: { cmds: ["echo called", { task: "below" }] },
+            below: "echo below",
+        } }"#,
+    );
+    let output = project.run(&["all"]);
+    assert_eq!(stdout(&output), "dep\ncalled\nbelow\ncalled\nbelow\n");
+    // The task below is called without `silent`, both times.
+    assert_eq!(
+        stderr(&output),
+        "[below] echo below\n[called] echo called\n[below] echo below\n"
+    );
+}
