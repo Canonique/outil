@@ -120,7 +120,7 @@ pub fn run_tasks(
         working_dir,
     };
     for name in &tasks {
-        run::run_task(&context, name, &[], &[])?;
+        run::run_task(&context, name, &[], &[], false)?;
     }
     Ok(())
 }
