@@ -81,10 +81,9 @@ fn the_examples_of_the_page_run() {
         output_of(&um(build), &["--list"]),
         "* build  Compile the program\n"
     );
-    assert_eq!(
-        output_of(&um(calls), &["all", "-s"]),
-        "hello Ada\nhello Linus\n"
-    );
+    let output = um(calls).run(&["all"]);
+    assert_eq!(stdout(&output), "hello Ada\nhello Linus\n");
+    assert_eq!(stderr(&output), "[greet] echo hello Linus\n");
 }
 
 #[test]
