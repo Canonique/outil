@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
 // SPDX-License-Identifier: EPL-2.0
 
 //! The command line, read by hand into a typed value.
@@ -40,8 +41,9 @@ pub struct Invocation {
 pub const HELP: &str = "\
 Usage: outil [options] [task...] [NAME=value...] [-- arguments...]
 
-Runs the tasks of Outil.json5 or Outil.yml, or the task `default` when none
-is named.
+Runs the tasks of Outil.json5, Outil.yml or Outil.um, or the task `default`
+when none is named. Outil.um is a program: Outil runs it to read it, also for
+--list and --summary.
 
 Options:
   -l, --list             List the tasks that have a description

@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
 // SPDX-License-Identifier: EPL-2.0
 
 //! The model of an Outil file, read from its values and checked.
@@ -144,12 +145,17 @@ const NOT_YET: &[&str] = &[
 
 type Checked<T> = Result<T, String>;
 
+/// The message for a part of the format that this version leaves out.
+pub(crate) fn not_yet(name: &str) -> String {
+    format!(
+        "`{name}` is part of the format but not carried out by Outil {} yet",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 fn unknown(place: &str, key: &str) -> String {
     if NOT_YET.contains(&key) {
-        format!(
-            "{place}: `{key}` is part of the format but not carried out by Outil {} yet",
-            env!("CARGO_PKG_VERSION")
-        )
+        format!("{place}: {}", not_yet(key))
     } else {
         format!("{place}: unknown key `{key}`")
     }
@@ -429,6 +435,12 @@ pub fn read_file(value: &Value) -> Checked<File> {
     Ok(file)
 }
 
+/// Whether a called name is a task of the file, or can only be known when its
+/// template is written.
+pub(crate) fn calls_a_task(file: &File, called: &str) -> bool {
+    called.contains("${{") || file.task(called).is_some()
+}
+
 /// Checks that every name and alias is one task, and every call names one.
 fn check_names(file: &File) -> Checked<()> {
     let mut names: Vec<&str> = Vec::new();
@@ -449,7 +461,7 @@ fn check_names(file: &File) -> Checked<()> {
                 Command::Shell { .. } => None,
             }));
         for called in calls {
-            if !called.task.contains("${{") && file.task(&called.task).is_none() {
+            if !calls_a_task(file, &called.task) {
                 return Err(format!("tasks.{name}: no task `{}`", called.task));
             }
         }

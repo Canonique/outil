@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
+// SPDX-License-Identifier: EPL-2.0
+
+// The module `outil` of an Outil.um: what a program calls to describe its
+// tasks. Every function hands its call to Outil, which checks it at once and
+// stops the program at the line of a wrong one.
+
+type (
+    // A task of the file.
+    Task* = struct { id: int }
+    // A call of a task, from Task.dep or Task.call.
+    Call* = struct { id: int }
+)
+
+fn outilTask(name: str): int
+fn outilCall(task: int, kind, name: str): int
+fn outilText(what: str, id: int, args: []str)
+fn outilValue(what: str, id: int, name: str, value: any)
+fn outilFlag(what: str, id: int, on: bool)
+fn outilCommand(task: int, command: str, silent, ignoreError: bool)
+fn outilNotYet(name: str)
+fn outilOs(): str
+fn outilArch(): str
+
+// The operating system, as the template OS() writes it: linux, darwin, windows.
+fn os*(): str { return outilOs() }
+// The architecture, as the template ARCH() writes it: amd64, arm64.
+fn arch*(): str { return outilArch() }
+
+// A variable of every task: a string, a bool, a number, a list or a map.
+fn vars*(name: str, value: any) { outilValue("vars", -1, name, value) }
+// A variable that is the output of a command.
+fn shVar*(name, command: str) { outilText("shVar", -1, []str{name, command}) }
+// A variable that is the value of another one.
+fn refVar*(name, target: str) { outilText("refVar", -1, []str{name, target}) }
+// An environment variable of every command.
+fn env*(name: str, value: any) { outilValue("env", -1, name, value) }
+fn shEnv*(name, command: str) { outilText("shEnv", -1, []str{name, command}) }
+fn refEnv*(name, target: str) { outilText("refEnv", -1, []str{name, target}) }
+// Do not print the commands before they run.
+fn silent*(on: bool = true) { outilFlag("silent", -1, on) }
+
+// A new task.
+fn task*(name: str): ^Task {
+    t := new(Task)
+    t.id = outilTask(name)
+    return t
+}
+
+fn (t: ^Task) text(what: str, args: []str): ^Task {
+    outilText(what, t.id, args)
+    return t
+}
+fn (t: ^Task) flag(what: str, on: bool): ^Task {
+    outilFlag(what, t.id, on)
+    return t
+}
+fn (t: ^Task) value(what, name: str, value: any): ^Task {
+    outilValue(what, t.id, name, value)
+    return t
+}
+fn (t: ^Task) toCall(kind, name: str): ^Call {
+    c := new(Call)
+    c.id = outilCall(t.id, kind, name)
+    return c
+}
+
+// One line that `outil --list` shows.
+fn (t: ^Task) desc*(text: str): ^Task { return t.text("desc", []str{text}) }
+// The longer text of `outil --summary`.
+fn (t: ^Task) summary*(text: str): ^Task { return t.text("summary", []str{text}) }
+// The name that the output and the errors use.
+fn (t: ^Task) label*(text: str): ^Task { return t.text("label", []str{text}) }
+// The directory of the commands, relative to that of the file.
+fn (t: ^Task) dir*(path: str): ^Task { return t.text("dir", []str{path}) }
+// Other names of the task.
+fn (t: ^Task) aliases*(names: ..str): ^Task { return t.text("aliases", names) }
+
+// Tasks that run before the commands, at the same time as each other.
+fn (t: ^Task) deps*(names: ..str): ^Task { return t.text("deps", names) }
+// One such task, whose call can be given variables.
+fn (t: ^Task) dep*(name: str): ^Call { return t.toCall("dep", name) }
+// A command, run by the shell after those before it.
+fn (t: ^Task) cmd*(command: str, silent: bool = false, ignoreError: bool = false): ^Task {
+    outilCommand(t.id, command, silent, ignoreError)
+    return t
+}
+// A call of another task, in the place of a command.
+fn (t: ^Task) call*(name: str): ^Call { return t.toCall("call", name) }
+
+fn (t: ^Task) vars*(name: str, value: any): ^Task { return t.value("vars", name, value) }
+fn (t: ^Task) shVar*(name, command: str): ^Task { return t.text("shVar", []str{name, command}) }
+fn (t: ^Task) refVar*(name, target: str): ^Task { return t.text("refVar", []str{name, target}) }
+fn (t: ^Task) env*(name: str, value: any): ^Task { return t.value("env", name, value) }
+fn (t: ^Task) shEnv*(name, command: str): ^Task { return t.text("shEnv", []str{name, command}) }
+fn (t: ^Task) refEnv*(name, target: str): ^Task { return t.text("refEnv", []str{name, target}) }
+
+// A command that must succeed before the task runs, and the message if not.
+fn (t: ^Task) precondition*(command: str, message: str = ""): ^Task {
+    return t.text("precondition", []str{command, message})
+}
+// A variable that must be set to one of the values.
+fn (t: ^Task) requireVar*(name: str, allowed: []str): ^Task {
+    return t.text("requireVar", append([]str{name}, allowed))
+}
+// Variables that must be set, to anything.
+fn (t: ^Task) requireVars*(names: ..str): ^Task {
+    for _, name in names { t.text("requireVar", []str{name}) }
+    return t
+}
+
+fn (t: ^Task) silent*(on: bool = true): ^Task { return t.flag("silent", on) }
+fn (t: ^Task) internal*(on: bool = true): ^Task { return t.flag("internal", on) }
+fn (t: ^Task) ignoreError*(on: bool = true): ^Task { return t.flag("ignoreError", on) }
+
+// A variable of this call.
+fn (c: ^Call) vars*(name: str, value: any): ^Call {
+    outilValue("callVars", c.id, name, value)
+    return c
+}
+fn (c: ^Call) shVar*(name, command: str): ^Call {
+    outilText("callShVar", c.id, []str{name, command})
+    return c
+}
+fn (c: ^Call) refVar*(name, target: str): ^Call {
+    outilText("callRefVar", c.id, []str{name, target})
+    return c
+}
+fn (c: ^Call) silent*(on: bool = true): ^Call {
+    outilFlag("callSilent", c.id, on)
+    return c
+}
+
+// What the format has and this version of Outil does not carry out.
+fn (t: ^Task) notYet(name: str): ^Task {
+    outilNotYet(name)
+    return t
+}
+fn dotenv*(paths: ..str) { outilNotYet("dotenv") }
+fn include*(name, path: str, optional: bool = false) { outilNotYet("include") }
+fn output*(mode: str) { outilNotYet("output") }
+fn method*(name: str) { outilNotYet("method") }
+fn run*(when: str) { outilNotYet("run") }
+fn interval*(duration: str) { outilNotYet("interval") }
+fn set*(options: ..str) { outilNotYet("set") }
+fn shopt*(options: ..str) { outilNotYet("shopt") }
+fn (t: ^Task) srcs*(globs: ..str): ^Task { return t.notYet("srcs") }
+fn (t: ^Task) gens*(globs: ..str): ^Task { return t.notYet("gens") }
+fn (t: ^Task) exclude*(globs: ..str): ^Task { return t.notYet("exclude") }
+fn (t: ^Task) status*(command: str): ^Task { return t.notYet("status") }
+fn (t: ^Task) defer*(command: str): ^Task { return t.notYet("defer") }
+fn (t: ^Task) prompt*(question: str): ^Task { return t.notYet("prompt") }
+fn (t: ^Task) platforms*(names: ..str): ^Task { return t.notYet("platforms") }
+fn (t: ^Task) dotenv*(paths: ..str): ^Task { return t.notYet("dotenv") }
+fn (t: ^Task) method*(name: str): ^Task { return t.notYet("method") }
+fn (t: ^Task) run*(when: str): ^Task { return t.notYet("run") }
+fn (t: ^Task) set*(options: ..str): ^Task { return t.notYet("set") }
+fn (t: ^Task) shopt*(options: ..str): ^Task { return t.notYet("shopt") }
+fn (t: ^Task) interactive*(on: bool = true): ^Task { return t.notYet("interactive") }
+fn (t: ^Task) prefix*(text: str): ^Task { return t.notYet("prefix") }
+fn (t: ^Task) watch*(on: bool = true): ^Task { return t.notYet("watch") }

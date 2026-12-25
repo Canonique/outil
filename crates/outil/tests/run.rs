@@ -1,74 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
 // SPDX-License-Identifier: EPL-2.0
 
 //! The `outil` command, run on Outil files in directories of their own.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
+mod common;
 
-/// A directory of one test, removed when the test ends.
-struct Project {
-    dir: PathBuf,
-}
+use std::path::PathBuf;
 
-impl Project {
-    fn new(json5: &str) -> Self {
-        Self::with_file("Outil.json5", json5)
-    }
-
-    fn yaml(text: &str) -> Self {
-        Self::with_file("Outil.yml", text)
-    }
-
-    fn with_file(name: &str, text: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        // Cargo's directory for the files of integration tests, inside target/.
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "outil-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(name), text).unwrap();
-        Project { dir }
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.dir.join(name)
-    }
-
-    fn run(&self, arguments: &[&str]) -> Output {
-        run_in(&self.dir, arguments)
-    }
-}
-
-/// Runs `outil` in a directory.
-fn run_in(dir: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_outil"))
-        .args(arguments)
-        .current_dir(dir)
-        .env_remove("OUTIL_TEST_FROM_ENV")
-        .output()
-        .unwrap()
-}
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        // Only the directory this test made.
-        if self.dir.starts_with(env!("CARGO_TARGET_TMPDIR")) {
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
+use common::*;
 
 #[test]
 fn runs_default_after_its_dependencies() {
@@ -206,7 +146,7 @@ fn finds_the_file_above_and_runs_in_its_directory() {
     let printed = PathBuf::from(stdout(&output).trim());
     assert_eq!(
         printed.canonicalize().unwrap(),
-        project.dir.canonicalize().unwrap()
+        project.path("").canonicalize().unwrap()
     );
 }
 
@@ -214,7 +154,10 @@ fn finds_the_file_above_and_runs_in_its_directory() {
 fn refuses_two_files_and_names_what_is_not_read_yet() {
     let project = Project::new("{}");
     std::fs::write(project.path("Outil.yml"), "tasks: {}\n").unwrap();
-    assert!(stderr(&project.run(&[])).contains("holds both Outil.json5 and Outil.yml"));
+    assert!(
+        stderr(&project.run(&[]))
+            .contains("holds Outil.json5 and Outil.yml; a directory holds one Outil file")
+    );
     let srcs = Project::new(r#"{ tasks: { a: { srcs: ["*.c"], cmd: "true" } } }"#);
     assert!(stderr(&srcs.run(&["a"])).contains("`srcs` is part of the format but not carried out"));
 }

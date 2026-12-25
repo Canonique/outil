@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-FileCopyrightText: 2026 Canonique <contact@canonique.co>
 // SPDX-License-Identifier: EPL-2.0
 
 //! The `outil` command: reads its command line and runs the tasks of the
@@ -46,9 +47,15 @@ fn main_with(arguments: &[String]) -> i32 {
         .as_ref()
         .map_or_else(|| working_dir.clone(), |dir| working_dir.join(dir));
     let loaded = outil_core::find_file(&start)
-        .and_then(|path| outil_core::load(&path).map(|file| (path, file)));
+        .and_then(|path| outil_core::load(&path).map(|loaded| (path, loaded)));
     match loaded {
-        Ok((path, file)) => act(&invocation, &file, path, working_dir),
+        Ok((path, loaded)) => {
+            for warning in &loaded.warnings {
+                // A closed standard error does not stop Outil.
+                let _ = writeln!(std::io::stderr(), "outil: {warning}");
+            }
+            act(&invocation, &loaded.file, path, working_dir)
+        }
         Err(error) => fail(&error, 1),
     }
 }
