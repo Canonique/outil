@@ -41,6 +41,25 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install CMake
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends cmake
+      # Exactly the rust-version of Cargo.toml, so that it is proven.
+      - name: Test
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" test --workspace --locked
+
   lint:
     name: Format, Clippy and rustdoc
     runs-on: ubuntu-26.04
